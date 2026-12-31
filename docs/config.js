@@ -1,2 +1,3 @@
-// Paste your deployed Google Apps Script /exec URL here. Never put a secret here.
-window.WJR_CONFIG = { backendUrl: "" };
+window.WJR_CONFIG = {
+  backendUrl: "https://script.google.com/macros/s/AKfycbygVoGckA4WHaRniE72XmGCCzrj97368aCyTlSt1iy7UVhv78eAlhSgXlyUac1TNZWX3w/exec"
+};
