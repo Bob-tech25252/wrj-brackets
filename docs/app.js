@@ -32,7 +32,31 @@ for(const row of rows){let tr=document.createElement('tr');[row.rank,row.nicknam
 text('update',online?'Last synced '+new Date(data.serverTime).toLocaleString():'Offline preview');
 }
 function apply(d){if(!d||!d.ok)throw Error('Backend error');if(WJR.revision(d.seeds)!==d.revision)throw Error('Seed revision mismatch');if(!data||data.revision!==d.revision){picks={qf:['','','',''],sf:['',''],gold:'',bronze:''};restore(d);}data=d;online=true;render();}
-function refresh(){if(!configured){if(!data){data=demo;restore(data)}render();return;}const n=++request;const cb='wjrCallback'+Date.now()+'_'+n;let script=document.createElement('script'),timeout;const finish=()=>{clearTimeout(timeout);script.remove();delete window[cb];};const fail=()=>{finish();if(n!==request)return;online=false;if(!data){data=demo;restore(data)}render();text('notice','Could not connect to the submission server. No live entries can be sent. Check config.js and the Apps Script deployment.');};window[cb]=d=>{finish();if(n!==request)return;try{apply(d)}catch(e){fail()}};script.onerror=fail;timeout=setTimeout(fail,12000);script.src=backend+'?callback='+encodeURIComponent(cb)+'&t='+Date.now();document.head.appendChild(script);}
+async function refresh(){
+ if(!configured){if(!data){data=demo;restore(data)}render();return;}
+ const n=++request;
+ const valid=d=>d&&d.ok&&WJR.revision(d.seeds)===d.revision;
+ const issue=()=>{if(n!==request)return;online=false;if(!data){data=demo;restore(data)}render();text('notice','Could not connect to the submission server. Your picks remain on this page. Retry using Refresh, or open this link directly in your web browser. Submissions are disabled until the connection is verified.');};
+ // Anonymous JSON works across origins; the published Apps Script responds with Access-Control-Allow-Origin: *.
+ try{
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);
+   try{
+     const response=await fetch(backend+'?t='+Date.now(),{mode:'cors',credentials:'omit',cache:'no-store',redirect:'follow',signal:controller.signal});
+     if(!response.ok)throw Error('HTTP '+response.status);
+     const d=await response.json();
+     if(n!==request)return;
+     if(!valid(d))throw Error('Invalid backend response');
+     apply(d);return;
+   }finally{clearTimeout(timer);}
+ }catch(err){if(n!==request)return;}
+ // Older or restricted browsers may block fetch, so retain the existing JSONP method with a longer timeout.
+ const cb='wjrCallback'+Date.now()+'_'+n;let script=document.createElement('script'),timeout,done=false;
+ const finish=()=>{if(done)return false;done=true;clearTimeout(timeout);script.remove();delete window[cb];return true;};
+ const fail=()=>{if(finish())issue();};
+ window[cb]=d=>{if(!finish()||n!==request)return;try{if(!valid(d))throw Error('Invalid backend response');apply(d);}catch(e){issue();}};
+ script.onerror=fail;timeout=setTimeout(fail,25000);
+ script.src=backend+'?callback='+encodeURIComponent(cb)+'&t='+Date.now();document.head.appendChild(script);
+}
 $('reset').onclick=()=>{picks={qf:['','','',''],sf:['',''],gold:'',bronze:''};save();render();};
 $('refresh').onclick=refresh;
 $('submitform').onsubmit=e=>{if(!data||!online||!data.open||!data.confirmed||Date.now()>=Date.parse(data.deadline)||!configured){e.preventDefault();return;}try{$('payload').value=JSON.stringify(WJR.validate(data.seeds,picks));$('revision').value=data.revision;$('submitform').action=backend;$('send').disabled=true;text('sendhelp','Submitting — wait for your confirmation page.');}catch(err){e.preventDefault();text('sendhelp',err.message)}};
